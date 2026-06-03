@@ -1,6 +1,10 @@
 package com.rh.conges.controller;
 
+import com.rh.conges.dto.EmployeeCreateDto;
+import com.rh.conges.model.Department;
 import com.rh.conges.model.Employee;
+import com.rh.conges.repository.DepartmentRepository;
+import com.rh.conges.repository.EmployeeRepository;
 import com.rh.conges.service.EmployeeService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -15,6 +19,30 @@ public class EmployeeController {
 
     @Autowired
     private EmployeeService employeeService;
+
+    @Autowired
+    private DepartmentRepository departmentRepository;
+
+    @Autowired
+    private EmployeeRepository employeeRepository;
+
+    private Employee buildFromDto(EmployeeCreateDto dto) {
+        Employee employee = new Employee();
+        employee.setFirstName(dto.getFirstName());
+        employee.setLastName(dto.getLastName());
+        employee.setEmail(dto.getEmail());
+        employee.setJobTitle(dto.getJobTitle());
+        employee.setHireDate(dto.getHireDate());
+        if (dto.getDepartmentId() != null) {
+            departmentRepository.findById(dto.getDepartmentId())
+                    .ifPresent(employee::setDepartment);
+        }
+        if (dto.getManagerId() != null) {
+            employeeRepository.findById(dto.getManagerId())
+                    .ifPresent(employee::setManager);
+        }
+        return employee;
+    }
 
     /**
      * Retrieves all employees
@@ -43,34 +71,31 @@ public class EmployeeController {
 
     /**
      * Creates a new employee
-     * @param employee Employee data to create
-     * @return The created employee
      */
     @PostMapping
-    public ResponseEntity<Employee> createEmployee(@RequestBody Employee employee) {
-        Employee savedEmployee = employeeService.saveEmployee(employee);
-        return new ResponseEntity<>(savedEmployee, HttpStatus.CREATED);
+    public ResponseEntity<?> createEmployee(@RequestBody EmployeeCreateDto dto) {
+        try {
+            Employee employee = buildFromDto(dto);
+            Employee saved = employeeService.saveEmployee(employee);
+            return new ResponseEntity<>(saved, HttpStatus.CREATED);
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+        }
     }
 
     /**
      * Updates an existing employee
-     * @param id ID of the employee to update
-     * @param employee New employee data
-     * @return The updated employee
      */
     @PutMapping("/{id}")
-    public ResponseEntity<Employee> updateEmployee(@PathVariable Long id, @RequestBody Employee employee) {
+    public ResponseEntity<?> updateEmployee(@PathVariable Long id, @RequestBody EmployeeCreateDto dto) {
         try {
-            // Check if employee exists
             employeeService.getEmployeeById(id);
-
-            // Update the employee
+            Employee employee = buildFromDto(dto);
             employee.setId(id);
-            Employee updatedEmployee = employeeService.saveEmployee(employee);
-
-            return new ResponseEntity<>(updatedEmployee, HttpStatus.OK);
+            Employee updated = employeeService.saveEmployee(employee);
+            return new ResponseEntity<>(updated, HttpStatus.OK);
         } catch (RuntimeException e) {
-            return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
         }
     }
 
@@ -127,6 +152,24 @@ public class EmployeeController {
         if (employee != null) {
             return new ResponseEntity<>(employee, HttpStatus.OK);
         } else {
+            return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+        }
+    }
+
+    /**
+     * Assigns an employee to a department
+     * @param employeeId Employee ID
+     * @param deptId Department ID
+     * @return The updated employee
+     */
+    @PutMapping("/{employeeId}/department/{deptId}")
+    public ResponseEntity<Employee> assignEmployeeToDepartment(
+            @PathVariable Long employeeId,
+            @PathVariable Long deptId) {
+        try {
+            Employee updatedEmployee = employeeService.assignToDepartment(employeeId, deptId);
+            return new ResponseEntity<>(updatedEmployee, HttpStatus.OK);
+        } catch (RuntimeException e) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }
     }

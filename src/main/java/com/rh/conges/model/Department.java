@@ -38,6 +38,7 @@ public class Department {
      */
     @ManyToOne
     @JoinColumn(name = "manager_id")
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"department", "manager", "subordinates", "leaveRequests", "leaveBalances"})
     private Employee manager;
 
     /**

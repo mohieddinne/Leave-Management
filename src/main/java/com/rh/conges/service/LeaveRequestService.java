@@ -148,17 +148,35 @@ public class LeaveRequestService {
                 throw new RuntimeException("Leave requests spanning multiple years are not supported");
             }
 
-            if (!leaveBalanceService.hasSufficientBalance(
-                    employee.getId(), leaveType.getId(), year, durationInDays)) {
-                throw new RuntimeException("Insufficient leave balance");
+            int remainingDays = leaveBalanceService.getRemainingDays(employee.getId(), leaveType.getId(), year);
+            if (remainingDays < durationInDays) {
+                throw new RuntimeException("Insufficient leave balance: requested " + durationInDays
+                        + " day(s), remaining " + remainingDays + " day(s)");
             }
         }
 
         // Set default values
         leaveRequest.setEmployee(employee);
         leaveRequest.setLeaveType(leaveType);
-        leaveRequest.setStatus(LeaveStatus.PENDING);
         leaveRequest.setRequestDate(LocalDateTime.now());
+
+        // Business rule: admin requests are auto-approved.
+        String requesterRole = deriveRole(employee);
+        if ("ADMIN".equals(requesterRole)) {
+            leaveRequest.setStatus(LeaveStatus.APPROVED);
+            leaveRequest.setResponseDate(LocalDateTime.now());
+
+            if (leaveRequest.getLeaveType().getPaidLeave()) {
+                int year = leaveRequest.getStartDate().getYear();
+                leaveBalanceService.updateUsedDays(
+                        leaveRequest.getEmployee().getId(),
+                        leaveRequest.getLeaveType().getId(),
+                        year,
+                        durationInDays);
+            }
+        } else {
+            leaveRequest.setStatus(LeaveStatus.PENDING);
+        }
 
         // Save the request
         return leaveRequestRepository.save(leaveRequest);
@@ -210,12 +228,13 @@ public class LeaveRequestService {
             int year = existingRequest.getStartDate().getYear();
             int durationInDays = existingRequest.getDurationInDays();
 
-            if (!leaveBalanceService.hasSufficientBalance(
+            int remainingDays = leaveBalanceService.getRemainingDays(
                     existingRequest.getEmployee().getId(),
                     existingRequest.getLeaveType().getId(),
-                    year,
-                    durationInDays)) {
-                throw new RuntimeException("Insufficient leave balance");
+                    year);
+            if (remainingDays < durationInDays) {
+                throw new RuntimeException("Insufficient leave balance: requested " + durationInDays
+                        + " day(s), remaining " + remainingDays + " day(s)");
             }
         }
 
@@ -229,13 +248,15 @@ public class LeaveRequestService {
      * @return The approved leave request
      */
     @Transactional
-    public LeaveRequest approveLeaveRequest(Long id, String managerComment) {
+    public LeaveRequest approveLeaveRequest(Long id, String managerComment, String approverEmail) {
         LeaveRequest leaveRequest = getLeaveRequestById(id);
 
         // Only allow approval of PENDING requests
         if (leaveRequest.getStatus() != LeaveStatus.PENDING) {
             throw new RuntimeException("Cannot approve a leave request that is not in PENDING status");
         }
+
+        validateApprovalAuthority(leaveRequest, approverEmail);
 
         // Update status and manager comment
         leaveRequest.setStatus(LeaveStatus.APPROVED);
@@ -264,7 +285,7 @@ public class LeaveRequestService {
      * @return The rejected leave request
      */
     @Transactional
-    public LeaveRequest rejectLeaveRequest(Long id, String managerComment) {
+    public LeaveRequest rejectLeaveRequest(Long id, String managerComment, String approverEmail) {
         LeaveRequest leaveRequest = getLeaveRequestById(id);
 
         // Only allow rejection of PENDING requests
@@ -272,12 +293,69 @@ public class LeaveRequestService {
             throw new RuntimeException("Cannot reject a leave request that is not in PENDING status");
         }
 
+        validateApprovalAuthority(leaveRequest, approverEmail);
+
         // Update status and manager comment
         leaveRequest.setStatus(LeaveStatus.REJECTED);
         leaveRequest.setManagerComment(managerComment);
         leaveRequest.setResponseDate(LocalDateTime.now());
 
         return leaveRequestRepository.save(leaveRequest);
+    }
+
+    private void validateApprovalAuthority(LeaveRequest leaveRequest, String approverEmail) {
+        if (approverEmail == null || approverEmail.isBlank()) {
+            throw new RuntimeException("Unauthorized approver");
+        }
+
+        Employee approver = employeeRepository.findByEmail(approverEmail)
+                .orElseThrow(() -> new RuntimeException("Unauthorized approver"));
+
+        Employee requester = leaveRequest.getEmployee();
+        String requesterRole = deriveRole(requester);
+        String approverRole = deriveRole(approver);
+
+        // Admin requests are auto-approved on creation and cannot be manually approved.
+        if ("ADMIN".equals(requesterRole)) {
+            throw new RuntimeException("Admin requests are auto-approved and cannot be manually approved");
+        }
+
+        // Manager requests: only ADMIN can approve/reject.
+        if ("MANAGER".equals(requesterRole)) {
+            if (!"ADMIN".equals(approverRole)) {
+                throw new RuntimeException("Only admin can approve/reject manager requests");
+            }
+            return;
+        }
+
+        // Employee requests: direct manager or ADMIN can approve/reject.
+        if ("EMPLOYEE".equals(requesterRole)) {
+            boolean isAdmin = "ADMIN".equals(approverRole);
+            boolean isDirectManager = requester.getManager() != null
+                    && requester.getManager().getId() != null
+                    && requester.getManager().getId().equals(approver.getId());
+
+            if (!isAdmin && !isDirectManager) {
+                throw new RuntimeException("Only admin or direct manager can approve/reject this employee request");
+            }
+            return;
+        }
+
+        throw new RuntimeException("Unsupported requester role for approval");
+    }
+
+    private String deriveRole(Employee employee) {
+        String email = employee.getEmail() != null ? employee.getEmail().toLowerCase() : "";
+        String title = employee.getJobTitle() != null ? employee.getJobTitle().toLowerCase() : "";
+        if (email.contains("admin") || title.contains("admin") || title.contains(" rh") || title.equals("rh")) {
+            return "ADMIN";
+        }
+        if (!employee.getSubordinates().isEmpty()
+                || title.contains("manager") || title.contains("director")
+                || title.contains("chef") || title.contains("head") || title.contains("responsable")) {
+            return "MANAGER";
+        }
+        return "EMPLOYEE";
     }
 
     /**

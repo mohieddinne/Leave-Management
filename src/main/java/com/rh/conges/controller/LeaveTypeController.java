@@ -95,6 +95,18 @@ public class LeaveTypeController {
     }
 
     /**
+     * Retrieves all active leave types
+     * @return List of active leave types
+     */
+    @GetMapping("/active")
+    public ResponseEntity<List<LeaveType>> getActiveLeaveTypes() {
+        List<LeaveType> activeLeaveTypes = leaveTypeService.getAllLeaveTypes().stream()
+                .filter(leaveType -> Boolean.TRUE.equals(leaveType.getActive()))
+                .toList();
+        return new ResponseEntity<>(activeLeaveTypes, HttpStatus.OK);
+    }
+
+    /**
      * Retrieves all paid leave types
      * @return List of paid leave types
      */

@@ -1,7 +1,10 @@
 package com.rh.conges.controller;
 
+import com.rh.conges.dto.LeaveRequestCreateDto;
+import com.rh.conges.model.Employee;
 import com.rh.conges.model.LeaveRequest;
 import com.rh.conges.model.LeaveStatus;
+import com.rh.conges.model.LeaveType;
 import com.rh.conges.service.LeaveRequestService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +14,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -19,7 +23,6 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/leave-requests")
-@CrossOrigin(origins = "*")
 public class LeaveRequestController {
 
     @Autowired
@@ -121,16 +124,44 @@ public class LeaveRequestController {
 
     /**
      * Create a new leave request
-     * @param leaveRequest Leave request to create
+     * @param dto DTO with flat IDs from the frontend
      * @return The created leave request
      */
     @PostMapping
-    public ResponseEntity<LeaveRequest> createLeaveRequest(@Valid @RequestBody LeaveRequest leaveRequest) {
+    public ResponseEntity<?> createLeaveRequest(@RequestBody LeaveRequestCreateDto dto) {
         try {
+            if (dto.getEmployeeId() == null) {
+                throw new RuntimeException("employeeId is required");
+            }
+            if (dto.getLeaveTypeId() == null) {
+                throw new RuntimeException("leaveTypeId is required");
+            }
+            if (dto.getStartDate() == null || dto.getEndDate() == null) {
+                throw new RuntimeException("startDate and endDate are required");
+            }
+
+            Employee employee = new Employee();
+            employee.setId(dto.getEmployeeId());
+
+            LeaveType leaveType = new LeaveType();
+            leaveType.setId(dto.getLeaveTypeId());
+
+            LeaveRequest leaveRequest = new LeaveRequest();
+            leaveRequest.setEmployee(employee);
+            leaveRequest.setLeaveType(leaveType);
+            leaveRequest.setStartDate(dto.getStartDate());
+            leaveRequest.setEndDate(dto.getEndDate());
+            leaveRequest.setHalfDayStart(dto.getHalfDayStart() != null && dto.getHalfDayStart());
+            leaveRequest.setHalfDayEnd(dto.getHalfDayEnd() != null && dto.getHalfDayEnd());
+            leaveRequest.setIsEmergency(dto.getIsEmergency() != null && dto.getIsEmergency());
+            leaveRequest.setReason(dto.getReason());
+            leaveRequest.setContactInfo(dto.getContactInfo());
+            leaveRequest.setStatus(LeaveStatus.PENDING);
+
             LeaveRequest createdRequest = leaveRequestService.createLeaveRequest(leaveRequest);
             return new ResponseEntity<>(createdRequest, HttpStatus.CREATED);
         } catch (RuntimeException e) {
-            return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
+            return new ResponseEntity<>(Map.of("message", e.getMessage()), HttpStatus.BAD_REQUEST);
         }
     }
 
@@ -141,15 +172,17 @@ public class LeaveRequestController {
      * @return The approved leave request
      */
     @PutMapping("/{id}/approve")
-    public ResponseEntity<LeaveRequest> approveLeaveRequest(
+    public ResponseEntity<?> approveLeaveRequest(
             @PathVariable Long id,
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestBody(required = false) Map<String, String> body) {
         try {
             String managerComment = (body != null) ? body.get("managerComment") : null;
-            LeaveRequest approvedRequest = leaveRequestService.approveLeaveRequest(id, managerComment);
+            String approverEmail = extractEmailFromAuthHeader(authHeader);
+            LeaveRequest approvedRequest = leaveRequestService.approveLeaveRequest(id, managerComment, approverEmail);
             return new ResponseEntity<>(approvedRequest, HttpStatus.OK);
         } catch (RuntimeException e) {
-            return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
+            return new ResponseEntity<>(Map.of("message", e.getMessage()), HttpStatus.BAD_REQUEST);
         }
     }
 
@@ -160,18 +193,32 @@ public class LeaveRequestController {
      * @return The rejected leave request
      */
     @PutMapping("/{id}/reject")
-    public ResponseEntity<LeaveRequest> rejectLeaveRequest(
+    public ResponseEntity<?> rejectLeaveRequest(
             @PathVariable Long id,
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestBody Map<String, String> body) {
         try {
             String managerComment = body.get("managerComment");
             if (managerComment == null || managerComment.trim().isEmpty()) {
-                return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
+                return new ResponseEntity<>(Map.of("message", "managerComment is required"), HttpStatus.BAD_REQUEST);
             }
-            LeaveRequest rejectedRequest = leaveRequestService.rejectLeaveRequest(id, managerComment);
+            String approverEmail = extractEmailFromAuthHeader(authHeader);
+            LeaveRequest rejectedRequest = leaveRequestService.rejectLeaveRequest(id, managerComment, approverEmail);
             return new ResponseEntity<>(rejectedRequest, HttpStatus.OK);
         } catch (RuntimeException e) {
-            return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
+            return new ResponseEntity<>(Map.of("message", e.getMessage()), HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private String extractEmailFromAuthHeader(String authHeader) {
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            throw new RuntimeException("Missing authorization token");
+        }
+        try {
+            String token = authHeader.substring(7);
+            return new String(Base64.getDecoder().decode(token));
+        } catch (Exception e) {
+            throw new RuntimeException("Invalid authorization token");
         }
     }
 

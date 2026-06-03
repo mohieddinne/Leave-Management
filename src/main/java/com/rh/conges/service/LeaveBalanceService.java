@@ -265,13 +265,24 @@ public class LeaveBalanceService {
      * @return true if balance is sufficient, false otherwise
      */
     public boolean hasSufficientBalance(Long employeeId, Long leaveTypeId, int year, int requestedDays) {
-        try {
-            LeaveBalance leaveBalance = getLeaveBalance(employeeId, leaveTypeId, year);
-            return leaveBalance.getRemainingDays() >= requestedDays;
-        } catch (RuntimeException e) {
-            // If balance doesn't exist, return false
-            return false;
-        }
+        return getRemainingDays(employeeId, leaveTypeId, year) >= requestedDays;
+    }
+
+    /**
+     * Gets remaining days for a balance, creating the yearly balance if missing.
+     * @param employeeId Employee ID
+     * @param leaveTypeId Leave type ID
+     * @param year Year
+     * @return Remaining days for the employee and leave type
+     */
+    public int getRemainingDays(Long employeeId, Long leaveTypeId, int year) {
+        Optional<LeaveBalance> existingBalance =
+                leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIdAndYear(employeeId, leaveTypeId, year);
+
+        LeaveBalance leaveBalance = existingBalance.orElseGet(() ->
+                initializeLeaveBalance(employeeId, leaveTypeId, year));
+
+        return leaveBalance.getRemainingDays();
     }
 
     /**

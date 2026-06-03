@@ -28,6 +28,7 @@ public class SecurityConfig {
         // In production, you should implement proper authentication and authorization
         http
             .csrf(csrf -> csrf.disable())
+            .cors(cors -> cors.configure(http))
             .authorizeHttpRequests(auth -> auth
                 .anyRequest().permitAll() // Permettre toutes les requêtes pour le développement
             )

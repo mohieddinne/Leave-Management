@@ -1,7 +1,9 @@
 package com.rh.conges.controller;
 
 import com.rh.conges.model.Department;
+import com.rh.conges.model.Employee;
 import com.rh.conges.service.DepartmentService;
+import com.rh.conges.service.EmployeeService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -15,6 +17,9 @@ public class DepartmentController {
 
     @Autowired
     private DepartmentService departmentService;
+
+    @Autowired
+    private EmployeeService employeeService;
 
     /**
      * Retrieves all departments
@@ -89,6 +94,22 @@ public class DepartmentController {
             departmentService.deleteDepartment(id);
 
             return new ResponseEntity<>(HttpStatus.NO_CONTENT);
+        } catch (RuntimeException e) {
+            return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+        }
+    }
+
+    /**
+     * Retrieves employees in a department
+     * @param id Department ID
+     * @return List of employees in the department
+     */
+    @GetMapping("/{id}/employees")
+    public ResponseEntity<List<Employee>> getDepartmentEmployees(@PathVariable Long id) {
+        try {
+            departmentService.getDepartmentById(id);
+            List<Employee> employees = employeeService.getEmployeesByDepartment(id);
+            return new ResponseEntity<>(employees, HttpStatus.OK);
         } catch (RuntimeException e) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }

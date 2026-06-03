@@ -56,7 +56,7 @@ public class LeaveBalanceController {
      * @return The created leave balance
      */
     @PostMapping("/initialize")
-    public ResponseEntity<LeaveBalance> initializeLeaveBalance(@Valid @RequestBody LeaveBalanceInitRequest request) {
+    public ResponseEntity<?> initializeLeaveBalance(@Valid @RequestBody LeaveBalanceInitRequest request) {
         // If year is not provided, use current year
         int balanceYear = (request.getYear() != null) ? request.getYear() : LocalDate.now().getYear();
 
@@ -68,7 +68,27 @@ public class LeaveBalanceController {
             );
             return new ResponseEntity<>(leaveBalance, HttpStatus.CREATED);
         } catch (RuntimeException e) {
-            return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+        }
+    }
+
+    /**
+     * Retrieves a leave balance by path parameters
+     * @param employeeId Employee ID
+     * @param typeId Leave type ID
+     * @param year Year for the balance
+     * @return The leave balance
+     */
+    @GetMapping("/employee/{employeeId}/type/{typeId}/year/{year}")
+    public ResponseEntity<LeaveBalance> getLeaveBalanceByPath(
+            @PathVariable Long employeeId,
+            @PathVariable Long typeId,
+            @PathVariable int year) {
+        try {
+            LeaveBalance leaveBalance = leaveBalanceService.getLeaveBalance(employeeId, typeId, year);
+            return new ResponseEntity<>(leaveBalance, HttpStatus.OK);
+        } catch (RuntimeException e) {
+            return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }
     }
 
